@@ -12,6 +12,7 @@ import type {
 import { columnWidth as getColumnWidth, StyleFlags as SF } from './types';
 import type { TextMeasurer, TranslationProvider } from './providers';
 import { resolveBookFont } from './UnihexFont';
+import { flowInlineLines, looksLikeKey, resolveSpanPlain } from './inlineFlow';
 
 /**
  * 简单的布局缓存（LRU 风格，固定容量）
@@ -200,21 +201,8 @@ function resolveTranslatablePlain(t: TranslatableText, translator: TranslationPr
   return translator.get(t.key, ...t.args);
 }
 
-function resolveSpanPlain(span: InlineSpan, translator: TranslationProvider | null): string {
-  if (!span.translate) return span.text;
-  if (!translator) return span.text;
-  if (looksLikeKey(span.text)) {
-    return translator.get(span.text);
-  }
-  return span.text;
-}
-
 function joinSpans(spans: InlineSpan[], translator: TranslationProvider | null): string {
   return spans.map(s => resolveSpanPlain(s, translator)).join('');
-}
-
-function looksLikeKey(value: string | undefined | null): boolean {
-  return !!value && value.indexOf('.') > 0 && value.indexOf(' ') < 0;
 }
 
 function resolveElements(content: AdaptiveBookContent): BookElement[] {
@@ -292,34 +280,12 @@ function tryLayout(
         break;
       }
       case 'paragraph': {
-        col = placeInlineSpans(pages, colY, col, params, measurer, translator, element.spans, 0, params.paragraphGap, searchLower, bookFont);
+        col = placeInlineBlock(pages, colY, col, params, measurer, translator, element.spans, false, params.paragraphGap, searchLower, bookFont);
         page = pages[pages.length - 1];
         break;
       }
       case 'bullet': {
-        const markerScale = params.scale;
-        let x = columnX(col, params);
-        if (colY[col] + params.lineHeight * markerScale > params.pageContentHeight) {
-          const next = advanceColumn(pages, colY, col, params);
-          col = next;
-          page = pages[pages.length - 1];
-          x = columnX(col, params);
-        }
-        const markerStyle: StyleFlags = bookFont ? { ...SF.EMPTY, font: bookFont } : SF.EMPTY;
-        const markerW = measureWidth(measurer, '•', markerStyle);
-        page.elements.push({
-          kind: 'text',
-          x,
-          y: colY[col],
-          scale: markerScale,
-          text: '•',
-          style: markerStyle,
-          link: undefined,
-          width: markerW,
-          height: params.lineHeight,
-          highlight: false,
-        });
-        col = placeInlineSpans(pages, colY, col, params, measurer, translator, element.spans, params.bulletIndent, params.paragraphGap, searchLower, bookFont);
+        col = placeInlineBlock(pages, colY, col, params, measurer, translator, element.spans, true, params.paragraphGap, searchLower, bookFont);
         page = pages[pages.length - 1];
         break;
       }
@@ -410,29 +376,9 @@ function layoutOne(
       return placeWrappedText(pages, colY, col, params, measurer, text, style, undefined, scale, 0, params.headingGap, hi);
     }
     case 'paragraph':
-      return placeInlineSpans(pages, colY, col, params, measurer, translator, element.spans, 0, params.paragraphGap, searchLower, bookFont);
-    case 'bullet': {
-      let x = columnX(col, params);
-      if (colY[col] + params.lineHeight * params.scale > params.pageContentHeight) {
-        col = advanceColumn(pages, colY, col, params);
-        x = columnX(col, params);
-      }
-      const markerStyle: StyleFlags = bookFont ? { ...SF.EMPTY, font: bookFont } : SF.EMPTY;
-      const markerW = measureWidth(measurer, '•', markerStyle);
-      pages[pages.length - 1].elements.push({
-        kind: 'text',
-        x,
-        y: colY[col],
-        scale: params.scale,
-        text: '•',
-        style: markerStyle,
-        link: undefined,
-        width: markerW,
-        height: params.lineHeight,
-        highlight: false,
-      });
-      return placeInlineSpans(pages, colY, col, params, measurer, translator, element.spans, params.bulletIndent, params.paragraphGap, searchLower, bookFont);
-    }
+      return placeInlineBlock(pages, colY, col, params, measurer, translator, element.spans, false, params.paragraphGap, searchLower, bookFont);
+    case 'bullet':
+      return placeInlineBlock(pages, colY, col, params, measurer, translator, element.spans, true, params.paragraphGap, searchLower, bookFont);
     case 'br': {
       colY[col] += params.lineHeight * params.scale * 0.5;
       return col;
@@ -491,7 +437,16 @@ function layoutOne(
   }
 }
 
-function placeInlineSpans(
+function inlineMaxUnscaledWidth(params: LayoutParams, indent: number): number {
+  let colW = getColumnWidth(params) - indent;
+  if (colW < 8) colW = 8;
+  return Math.max(4, Math.floor(colW / params.scale));
+}
+
+/**
+ * Paragraph / Bullet 共用的行内流式排版与放置入口（顶层与 Box 子元素一致）。
+ */
+function placeInlineBlock(
   pages: import('./types').RenderedPage[],
   colY: number[],
   col: number,
@@ -499,42 +454,71 @@ function placeInlineSpans(
   measurer: TextMeasurer,
   translator: TranslationProvider | null,
   spans: InlineSpan[],
-  indent: number,
+  isBullet: boolean,
   gapAfter: number,
   searchLower: string,
   bookFont?: string
 ): number {
-  for (const span of spans) {
-    const text = resolveSpanPlain(span, translator);
-    if (!text) continue;
+  const indent = isBullet ? params.bulletIndent : 0;
+  const maxUnscaled = inlineMaxUnscaledWidth(params, indent);
+  const lineH = params.lineHeight * params.scale;
+  const lines = flowInlineLines(
+    spans,
+    translator,
+    bookFont,
+    searchLower,
+    measurer,
+    maxUnscaled,
+    isBullet
+  );
 
-    let style = span.style;
-    if (bookFont && !style.font) {
-      style = { ...style, font: bookFont };
+  for (let li = 0; li < lines.length; li++) {
+    // 可视行不可跨列/页拆分；单行高于页面时允许从 y=0 溢出一次
+    if (colY[col] > 0 && colY[col] + lineH > params.pageContentHeight) {
+      col = advanceColumn(pages, colY, col, params);
+    }
+    const colX = columnX(col, params);
+    const y = colY[col];
+    const page = pages[pages.length - 1];
+
+    // Bullet 标记与首行一次分页检查后原子输出
+    if (isBullet && li === 0) {
+      const markerStyle: StyleFlags = bookFont ? { ...SF.EMPTY, font: bookFont } : SF.EMPTY;
+      const markerW = measureWidth(measurer, '•', markerStyle);
+      page.elements.push({
+        kind: 'text',
+        x: colX,
+        y,
+        scale: params.scale,
+        text: '•',
+        style: markerStyle,
+        link: undefined,
+        width: markerW,
+        height: params.lineHeight,
+        highlight: false,
+      });
     }
 
-    const parts = text.split('\n');
-    for (let pi = 0; pi < parts.length; pi++) {
-      if (pi > 0) {
-        colY[col] += params.lineHeight * params.scale;
-      }
-      const hi = matchesSearch(parts[pi], searchLower);
-      col = placeWrappedText(
-        pages,
-        colY,
-        col,
-        params,
-        measurer,
-        parts[pi],
-        style,
-        span.link,
-        params.scale,
-        indent,
-        0,
-        hi
-      );
+    let prefixUnscaled = 0;
+    for (const fragment of lines[li]) {
+      page.elements.push({
+        kind: 'text',
+        x: colX + indent + prefixUnscaled * params.scale,
+        y,
+        scale: params.scale,
+        text: fragment.text,
+        style: fragment.style,
+        link: fragment.link,
+        width: fragment.width,
+        height: params.lineHeight,
+        highlight: fragment.highlight,
+      });
+      prefixUnscaled += fragment.width;
     }
+
+    colY[col] += lineH;
   }
+
   colY[col] += gapAfter * params.scale;
   return col;
 }

@@ -332,18 +332,20 @@ ItemStack stack = FlexiBookAPI.createBookFromDefinition(
 | Tag | Role |
 |-----|------|
 | `[h1]` `[h2]` | Headings |
-| `[p]` | Paragraph (inline styles nest) |
+| `[p]` | Paragraph (inline tags share one inline span stream) |
 | `[b]` `[i]` `[u]` | Bold / italic / underline |
 | `[color=#RRGGBB]` | Color |
 | `[font font="ns:id"]` / `[font=ns:id]` | Inline font (overrides book `font`) |
-| `[br]` | Line break |
+| `[br]` | Block line break; inline `[br]` inside `[p]`/`[bullet]` is a hard line break |
 | `[divider]` | Divider |
 | `[img src="..." width="48" height="48" /]` | Image (resource path) |
 | `[link cmd="modid:action"]` / `[link url="https://..."]` | Safe link |
-| `[bullet]` | List item |
+| `[bullet]` | List item (same inline span flow as paragraph) |
 | `[div class="..."]` | Box container |
 
 Escape: `\[` `\]`.
+
+Paragraph/bullet spans are concatenated directly with no inserted spaces or line breaks: add literal separators such as `" - "` (or spaces in markup) between translation keys to get `A - B`. Soft wrapping happens only at ASCII spaces; inline `[br]`/`\n` is a hard break; see [docs/API.md](./docs/API.md) §6.4.
 
 ## v1 scope
 

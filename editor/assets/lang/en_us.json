@@ -38,5 +38,10 @@
   "flexibook.book.demo.color_sample": "Colored",
   "flexibook.book.demo.font_sample": "This run uses the minecraft:alt font.",
   "flexibook.book.demo.font_heading": "Alt-font heading",
+  "flexibook.book.demo.inline_flow": "Inline Flow",
+  "flexibook.book.demo.inline_flow_lead": "Paragraph spans render in order as one continuous line: add your own literal separators such as \" - \" — no automatic spaces or line breaks are inserted between spans.",
+  "flexibook.book.demo.inline_flow.a": "Text spans",
+  "flexibook.book.demo.inline_flow.b": "flow inline",
+  "flexibook.book.demo.inline_flow.c": "on one line",
   "flexibook.book.demo.outro": "Use AdaptiveBookBuilder or FlexiBookAPI from your mod to ship your own guides. Happy writing!"
 }

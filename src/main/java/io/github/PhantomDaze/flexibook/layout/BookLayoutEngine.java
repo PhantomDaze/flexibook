@@ -171,80 +171,16 @@ public final class BookLayoutEngine {
                                                 String searchLower,
                                                 Optional<Identifier> bookFont) {
         List<RenderedPage> pages = new ArrayList<>();
-        RenderedPage page = new RenderedPage();
-        pages.add(page);
-
-        int colW = params.columnWidth();
+        pages.add(new RenderedPage());
         float[] colY = new float[params.columns];
         int col = 0;
-
         for (BookElement element : elements) {
-            if (element instanceof BookElement.Heading heading) {
-                float sizeMul = heading.level() <= 1 ? 1.35f : 1.15f;
-                float scale = params.scale * sizeMul;
-                String text = resolveTranslatablePlain(heading.text(), translator);
-                boolean hi = matchesSearch(text, searchLower);
-                StyleFlags style = StyleFlags.EMPTY.withBold(true);
-                style = applyFontOverride(style, heading.font(), bookFont);
-                col = placeWrappedText(pages, page, colY, col, params, measurer, text, style, Optional.empty(), scale, 0, params.headingGap, hi);
-                page = Compat.last(pages);
-            } else if (element instanceof BookElement.Paragraph paragraph) {
-                col = placeInlineSpans(pages, page, colY, col, params, measurer, translator, paragraph.spans(), 0, params.paragraphGap, searchLower, bookFont);
-                page = Compat.last(pages);
-            } else if (element instanceof BookElement.Bullet bullet) {
-                float markerScale = params.scale;
-                float x = columnX(col, params);
-                if (colY[col] + params.lineHeight * markerScale > params.pageContentHeight) {
-                    int next = advanceColumn(pages, colY, col, params);
-                    col = next;
-                    page = Compat.last(pages);
-                    x = columnX(col, params);
-                }
-                StyleFlags markerStyle = applyBookFont(StyleFlags.EMPTY, bookFont);
-                int markerW = measureWidth(measurer, "•", markerStyle, Optional.empty());
-                page.add(new RenderedElement.TextLine(
-                        x, colY[col], markerScale, "•", markerStyle, Optional.empty(),
-                        markerW, params.lineHeight, false
-                ));
-                col = placeInlineSpans(pages, page, colY, col, params, measurer, translator, bullet.spans(), params.bulletIndent, params.paragraphGap, searchLower, bookFont);
-                page = Compat.last(pages);
-            } else if (element instanceof BookElement.LineBreak ignored) {
-                colY[col] += params.lineHeight * params.scale * 0.5f;
-            } else if (element instanceof BookElement.Divider ignored) {
-                float h = params.dividerHeight * params.scale;
-                if (colY[col] + h > params.pageContentHeight) {
-                    col = advanceColumn(pages, colY, col, params);
-                    page = Compat.last(pages);
-                }
-                float x = columnX(col, params);
-                page.add(new RenderedElement.DividerLine(x, colY[col], params.scale, colW, h));
-                colY[col] += h + params.paragraphGap * params.scale;
-            } else if (element instanceof BookElement.Image image) {
-                float w = image.width() * params.scale;
-                float h = image.height() * params.scale;
-                if (w > colW) {
-                    float fit = colW / (float) image.width();
-                    w = image.width() * fit;
-                    h = image.height() * fit;
-                }
-                if (colY[col] + h > params.pageContentHeight) {
-                    col = advanceColumn(pages, colY, col, params);
-                    page = Compat.last(pages);
-                }
-                float x = columnX(col, params);
-                page.add(new RenderedElement.ImageBlock(x, colY[col], 1f, image.src(), Math.round(w), Math.round(h), image.tooltipKey()));
-                colY[col] += h + params.paragraphGap * params.scale;
-            } else if (element instanceof BookElement.Box box) {
-                for (BookElement child : box.children()) {
-                    col = layoutOne(child, pages, page, colY, col, params, measurer, translator, searchLower, bookFont);
-                    page = Compat.last(pages);
-                }
-            }
+            col = layoutOne(element, pages, colY, col, params, measurer, translator, searchLower, bookFont);
         }
         return pages;
     }
 
-    private static int layoutOne(BookElement element, List<RenderedPage> pages, RenderedPage page, float[] colY, int col,
+    private static int layoutOne(BookElement element, List<RenderedPage> pages, float[] colY, int col,
                                  LayoutParams params, TextMeasurer measurer, TranslationProvider translator,
                                  String searchLower, Optional<Identifier> bookFont) {
         if (element instanceof BookElement.Heading heading) {
@@ -253,23 +189,11 @@ public final class BookLayoutEngine {
             String text = resolveTranslatablePlain(heading.text(), translator);
             boolean hi = matchesSearch(text, searchLower);
             StyleFlags style = applyFontOverride(StyleFlags.EMPTY.withBold(true), heading.font(), bookFont);
-            return placeWrappedText(pages, page, colY, col, params, measurer, text, style, Optional.empty(), scale, 0, params.headingGap, hi);
+            return placeWrappedText(pages, Compat.last(pages), colY, col, params, measurer, text, style, Optional.empty(), scale, 0, params.headingGap, hi);
         } else if (element instanceof BookElement.Paragraph paragraph) {
-            return placeInlineSpans(pages, page, colY, col, params, measurer, translator, paragraph.spans(), 0, params.paragraphGap, searchLower, bookFont);
+            return placeInlineSpans(pages, colY, col, params, measurer, translator, paragraph.spans(), 0, params.paragraphGap, searchLower, bookFont, false);
         } else if (element instanceof BookElement.Bullet bullet) {
-            float x = columnX(col, params);
-            if (colY[col] + params.lineHeight * params.scale > params.pageContentHeight) {
-                col = advanceColumn(pages, colY, col, params);
-                page = Compat.last(pages);
-                x = columnX(col, params);
-            }
-            StyleFlags markerStyle = applyBookFont(StyleFlags.EMPTY, bookFont);
-            int markerW = measureWidth(measurer, "•", markerStyle, Optional.empty());
-            Compat.last(pages).add(new RenderedElement.TextLine(
-                    x, colY[col], params.scale, "•", markerStyle, Optional.empty(),
-                    markerW, params.lineHeight, false
-            ));
-            return placeInlineSpans(pages, Compat.last(pages), colY, col, params, measurer, translator, bullet.spans(), params.bulletIndent, params.paragraphGap, searchLower, bookFont);
+            return placeInlineSpans(pages, colY, col, params, measurer, translator, bullet.spans(), params.bulletIndent, params.paragraphGap, searchLower, bookFont, true);
         } else if (element instanceof BookElement.LineBreak ignored) {
             colY[col] += params.lineHeight * params.scale * 0.5f;
             return col;
@@ -301,35 +225,77 @@ public final class BookLayoutEngine {
         } else if (element instanceof BookElement.Box box) {
             int c = col;
             for (BookElement child : box.children()) {
-                c = layoutOne(child, pages, Compat.last(pages), colY, c, params, measurer, translator, searchLower, bookFont);
+                c = layoutOne(child, pages, colY, c, params, measurer, translator, searchLower, bookFont);
             }
             return c;
         }
         throw new IllegalStateException("unhandled BookElement: " + element);
     }
 
-    private static int placeInlineSpans(List<RenderedPage> pages, RenderedPage page, float[] colY, int col,
+    private static int placeInlineSpans(List<RenderedPage> pages, float[] colY, int col,
                                         LayoutParams params, TextMeasurer measurer, TranslationProvider translator,
-                                        List<InlineSpan> spans,
-                                        int indent, int gapAfter, String searchLower, Optional<Identifier> bookFont) {
-        for (InlineSpan span : spans) {
-            String text = resolveSpanPlain(span, translator);
-            if (text.isEmpty()) {
-                continue;
+                                        List<InlineSpan> spans, int indent, int gapAfter, String searchLower,
+                                        Optional<Identifier> bookFont, boolean bullet) {
+        int colW = params.columnWidth() - indent;
+        if (colW < 8) {
+            colW = 8;
+        }
+        int maxUnscaled = Math.max(4, Mth.floor(colW / params.scale));
+        List<InlineSpanFlow.Line> lines = InlineSpanFlow.flow(
+                spans, translator, bookFont, measurer, maxUnscaled, searchLower, bullet);
+        float lineH = params.lineHeight * params.scale;
+
+        int startIndex = 0;
+        if (bullet) {
+            // Bullet 的 flow 至少返回一条可视行（空内容为合成空行）；标记与首行一起分页。
+            InlineSpanFlow.Line first = lines.get(0);
+            if (colY[col] > 0 && colY[col] + lineH > params.pageContentHeight) {
+                col = advanceColumn(pages, colY, col, params);
             }
-            StyleFlags style = applyBookFont(span.style(), bookFont);
-            String[] parts = text.split("\n", -1);
-            for (int pi = 0; pi < parts.length; pi++) {
-                if (pi > 0) {
-                    colY[col] += params.lineHeight * params.scale;
-                }
-                boolean hi = matchesSearch(parts[pi], searchLower);
-                col = placeWrappedText(pages, Compat.last(pages), colY, col, params, measurer,
-                        parts[pi], style, span.link(), params.scale, indent, 0, hi);
-            }
+            RenderedPage page = Compat.last(pages);
+            float y = colY[col];
+            StyleFlags markerStyle = applyBookFont(StyleFlags.EMPTY, bookFont);
+            int markerW = measureWidth(measurer, "•", markerStyle, Optional.empty());
+            page.add(new RenderedElement.TextLine(
+                    columnX(col, params), y, params.scale, "•", markerStyle, Optional.empty(),
+                    markerW, params.lineHeight, false
+            ));
+            placeLineRuns(page, first, col, y, params, indent);
+            colY[col] += lineH;
+            startIndex = 1;
+        }
+        for (int i = startIndex; i < lines.size(); i++) {
+            col = placeVisualLine(pages, colY, col, params, lines.get(i), indent);
         }
         colY[col] += gapAfter * params.scale;
         return col;
+    }
+
+    private static int placeVisualLine(List<RenderedPage> pages, float[] colY, int col,
+                                       LayoutParams params, InlineSpanFlow.Line line, int indent) {
+        float lineH = params.lineHeight * params.scale;
+        if (colY[col] > 0 && colY[col] + lineH > params.pageContentHeight) {
+            col = advanceColumn(pages, colY, col, params);
+        }
+        RenderedPage page = Compat.last(pages);
+        float y = colY[col];
+        placeLineRuns(page, line, col, y, params, indent);
+        colY[col] += lineH;
+        return col;
+    }
+
+    private static void placeLineRuns(RenderedPage page, InlineSpanFlow.Line line, int col, float y,
+                                      LayoutParams params, int indent) {
+        int prefixUnscaled = 0;
+        float baseX = columnX(col, params) + indent;
+        for (InlineSpanFlow.Run run : line.runs()) {
+            float x = baseX + prefixUnscaled * params.scale;
+            page.add(new RenderedElement.TextLine(
+                    x, y, params.scale, run.text(), run.style(), run.link(),
+                    run.width(), params.lineHeight, run.highlight()
+            ));
+            prefixUnscaled += run.width();
+        }
     }
 
     /** Span/heading font wins; otherwise fall back to the book default. */
@@ -340,7 +306,7 @@ public final class BookLayoutEngine {
         return applyBookFont(base, bookFont);
     }
 
-    private static StyleFlags applyBookFont(StyleFlags style, Optional<Identifier> bookFont) {
+    static StyleFlags applyBookFont(StyleFlags style, Optional<Identifier> bookFont) {
         if (style.font().isPresent() || bookFont == null || bookFont.isEmpty()) {
             return style;
         }

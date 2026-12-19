@@ -331,18 +331,20 @@ ItemStack stack = FlexiBookAPI.createBookFromDefinition(
 | 标签 | 说明 |
 |------|------|
 | `[h1]` `[h2]` | 标题 |
-| `[p]` | 段落（可嵌套行内样式） |
+| `[p]` | 段落（行内标签共用一条行内 span 流） |
 | `[b]` `[i]` `[u]` | 粗体 / 斜体 / 下划线 |
 | `[color=#RRGGBB]` | 颜色 |
 | `[font font="ns:id"]` / `[font=ns:id]` | 行内字体（覆盖书级 `font`；书级省略则为 `flexibook:default`） |
-| `[br]` | 换行 |
+| `[br]` | 块级换行；`[p]`/`[bullet]` 内的行内 `[br]` 为硬换行 |
 | `[divider]` | 分隔线 |
 | `[img src="..." width="48" height="48" /]` | 图片（资源路径） |
 | `[link cmd="modid:action"]` / `[link url="https://..."]` | 安全链接 |
-| `[bullet]` | 列表项 |
+| `[bullet]` | 列表项（与段落相同的行内 span 流） |
 | `[div class="..."]` | 容器 |
 
 转义：`\[` `\]`。
+
+段落/列表项的 span 按顺序直接拼接，不自动插入空格或换行：要让翻译键之间显示 `A - B`，需显式写分隔符（如 `" - "`，标签中则写字面空格/文本）。软换行只发生在 ASCII 空格；行内 `[br]`/`\n` 为硬换行；详见 [docs/API.zh-CN.md](./docs/API.zh-CN.md) §6.4。
 
 ## v1 范围与非目标
 

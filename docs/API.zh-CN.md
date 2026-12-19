@@ -352,11 +352,11 @@ public record TranslatableText(String key, List<String> args)
 | 类型 | `typeId` | 字段 |
 |------|----------|------|
 | `Heading(level, TranslatableText text, Optional font)` | `heading` | `level` 建议 1 或 2；可选标题字体 |
-| `Paragraph(List<InlineSpan> spans)` | `paragraph` | 行内富文本（span 可自带 font） |
+| `Paragraph(List<InlineSpan> spans)` | `paragraph` | 行内富文本；span 可带样式/链接；按顺序拼成一条连续流（见 §6.4） |
 | `LineBreak` | `br` | 单例 `INSTANCE` |
 | `Divider` | `divider` | 单例 `INSTANCE` |
 | `Image(src, width, height, Optional tooltipKey)` | `image` | `ResourceLocation` 纹理 |
-| `Bullet(List<InlineSpan> spans)` | `bullet` | 同段落 spans |
+| `Bullet(List<InlineSpan> spans)` | `bullet` | 与段落相同的行内 span 流（见 §6.4） |
 | `Box(Optional className, List<BookElement> children)` | `box` | 对应 `[div]`，可嵌套 |
 
 `Heading(level, text)` 两参构造仍可用（`font = empty`）。
@@ -403,6 +403,27 @@ public record InlineSpan(
 
 `resolvePlain()`：翻译或原样，供布局测宽与搜索。
 
+#### 行内流语义（Paragraph / Bullet）
+
+`Paragraph` 与 `Bullet` 把 `InlineSpan` 列表渲染为**一条连续的行内富文本流**。每个 span 在布局时翻译，随后按顺序直接拼接，**不会自动插入空格或换行**；各 span 自身的样式与链接保持不变。
+
+- **拼接与边界：** span 边界既不是空格、词边界，也不强制换行；样式可以在单词中间切换。空 span / 空翻译不占宽高。完全空的段落（没有任何解析文本）不产出可视行，只应用段落间距；全空列表项仍会得到其标记行。
+- **空格与分隔符：** 需要空格时请显式写空格 span 或分隔符。例：键 `a` 与 `b` 之间不写分隔符会得到 `AB`；要得到 `A - B`，在两者之间插入 `InlineSpan.literal(" - ")`（标签语法中则写字面对应的分隔文本/空格）。硬换行行首/行尾的 ASCII 空格会被裁剪；软换行点处的分隔空格不会画在可视行尾/行首；文本内部空格保留。
+- **软换行：** 文本超出可用列宽时，只在 ASCII 空格处换行。span 边界、连字符、标点与 NBSP 等都不是软换行点。当前行非空且放不下该词时，结束当前行并让该词从新行开始；若该词在空行上仍超出完整可用宽度，则按 Unicode 码点拆分，不自动加连字符（每行至少一个码点，即使单个码点本身已超宽）。没有显式的 no-wrap 选项。
+- **硬换行：** 作者书写文本中的 `\r\n` 与 `\r` 行尾符在硬行排版前规范化为 `\n`；解析文本中的 `\n`（包括行内 `[br]`）会开始新的可视行（空行保留；末尾换行会产生最后一个空行）。仅含 ASCII 空格的硬行段会被裁剪，并产出一条占据行高的空白可视行（而非零行）。块级 `[br]` 仍是原有的块级间距元素。
+- **分页与绘制：** 段落间距在所有可视行之后只应用一次。列表项标记与首个可视行同行，后续行保持悬挂缩进；标记与首行一起分页。同一可视行上的多个样式/链接片段共享相同的 y 与行高；链接仍按片段可点击；搜索高亮不改变换行。
+
+示例：
+
+```java
+new BookElement.Paragraph(List.of(
+    InlineSpan.key("mymod.book.a"),
+    InlineSpan.literal(" - "),
+    InlineSpan.key("mymod.book.b")
+));
+// → A - B（span 直接拼接，分隔符必须显式提供）
+```
+
 ### 6.5 `StyleFlags`
 
 ```java
@@ -446,9 +467,9 @@ Codec 校验：非法 URL 在反序列化阶段可失败；客户端 `LinkHandle
 |------|---------|------|
 | `[h1]...[/h1]` / `[h1 font="ns:id"]` | 块 | 一级标题；内容宜为翻译键；可选标题字体 |
 | `[h2]...[/h2]` / `[h2 font="ns:id"]` | 块 | 二级标题 |
-| `[p]...[/p]` | 块 | 段落，可含行内标签 |
-| `[bullet]...[/bullet]` | 块 | 列表项（自动缩进 + 项目符号布局） |
-| `[br]` / `[br/]` | 块或行内 | 换行 |
+| `[p]...[/p]` | 块 | 段落；行内标签合并为同一条行内流（见 §6.4） |
+| `[bullet]...[/bullet]` | 块 | 列表项（自动缩进 + 项目符号布局；与段落相同的行内流） |
+| `[br]` / `[br/]` | 块或行内 | 块级：独立 `LineBreak`；行内（`[p]`/`[bullet]` 内）：span 流中的硬换行 |
 | `[divider]` / `[divider/]` | 块 | 分隔线 |
 | `[img ...]` / `[img .../]` | 块 | 图片，自闭合 |
 | `[link ...]...[/link]` | 块或行内 | 链接；可带 `font=` |
@@ -458,6 +479,8 @@ Codec 校验：非法 URL 在反序列化阶段可失败；客户端 `LinkHandle
 | `[color=#RRGGBB]...[/color]` | 行内 | 颜色 |
 | `[font font="ns:id"]...[/font]` / `[font=ns:id]...[/font]` | 行内 | **切换字体**（可与 b/i/color 嵌套） |
 | `[div class="..."]...[/div]` | 块 | 容器 `Box`，可嵌套块级标签 |
+
+`[p]` / `[bullet]` 内的行内标签会生成同一条连续流的 span：run 之间不会自动插入空格或换行，需要时请写入字面空格/分隔符。行内 `[br]` 编码为 `\n`（硬换行）；换行与裁剪规则见 §6.4。
 
 ### 7.2 属性
 
@@ -550,6 +573,8 @@ Codec 校验：非法 URL 在反序列化阶段可失败；客户端 `LinkHandle
 ```
 
 注意：`[p]` 内混排 **字面中文 + 翻译键** 时，键必须单独成段且符合「有点号无空格」规则；更稳妥的做法是整段都用键，或用 Builder 的多个 `InlineSpan`。
+
+`[p]` / `[bullet]` 内的所有 run 都按行内流拼接；请显式加入字面分隔符，硬换行用行内 `[br]`（见 §6.4）。
 
 ---
 
@@ -836,7 +861,7 @@ ResourceLocation used = c.resolvedFont();
 
 ### 13.1 自适应策略（摘要）
 
-1. 解析 elements → 当前语言纯文本 → 测宽分页  
+1. 解析 elements 与行内 spans（按顺序保留样式/链接片段）→ 测宽换行为可视行
 2. 初始 `scale=1.0`、`columns=1`  
 3. 页数过多或过挤 → 降低 scale（约至 0.6）→ 再尝试 `columns=2`  
 4. CJK 占比高时起始 scale 略降  
@@ -1266,5 +1291,6 @@ A: 构建 FlexiBook 与兼容模组时建议 **JDK 21**（与 NeoForge 1.21.x �
 | 1.0.0+font | 书级 `defaultFont` + 行内/标题 `[font]` / `StyleFlags.font` |
 | 1.0.0+theme | 可注册 `BookTheme`；内容字段 `theme`；内置 default/contain 样例 + JSON 资源 |
 | 1.0.0+unihex | 内置 `flexibook:default`（unihex Unifont）；`resolvedFont()`；缺省不再 `minecraft:default`；编辑器同 ZIP |
+| 1.0.0+flow | Paragraph/Bullet 的 span 合并为一条连续行内流：不自动加空格/换行；仅在 ASCII 空格软换行；需显式分隔符（如 `" - "`）；行内 `[br]`/`\n` 为硬换行 |
 
 讲台等能力以后续版本 changelog / issue 为准。

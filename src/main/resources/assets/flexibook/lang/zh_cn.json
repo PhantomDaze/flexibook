@@ -38,5 +38,10 @@
   "flexibook.book.demo.color_sample": "彩色",
   "flexibook.book.demo.font_sample": "这一段使用 minecraft:alt 字体。",
   "flexibook.book.demo.font_heading": "备用字体标题",
+  "flexibook.book.demo.inline_flow": "行内流示例",
+  "flexibook.book.demo.inline_flow_lead": "段落里的片段会按顺序排成一条连续的行：分隔符（如“ - ”）需要自己以字面文本写入，片段之间不会自动加空格或换行。",
+  "flexibook.book.demo.inline_flow.a": "文字片段",
+  "flexibook.book.demo.inline_flow.b": "行内流动",
+  "flexibook.book.demo.inline_flow.c": "排成一行",
   "flexibook.book.demo.outro": "在你的模组中使用 AdaptiveBookBuilder 或 FlexiBookAPI 即可制作自己的指南。写作愉快！"
 }

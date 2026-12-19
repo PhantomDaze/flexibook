@@ -72,7 +72,9 @@ class LayoutParityDumpTest {
                     "Long body sentence used to exercise wrapping and pagination. "
                             + "It keeps going with enough words to force several lines. "),
             Map.entry("parity.cjk",
-                    "这是一个用于布局差分测试的中文段落，包含标点符号，并且长度足够触发自动换行。")
+                    "这是一个用于布局差分测试的中文段落，包含标点符号，并且长度足够触发自动换行。"),
+            Map.entry("parity.flow.a", "Alpha"),
+            Map.entry("parity.flow.b", "Beta")
     );
 
     private static final TranslationProvider TRANSLATOR =
@@ -112,6 +114,7 @@ class LayoutParityDumpTest {
         appendScenario(sb, "cjk", cjkDocument(), theTheme(), "");
         appendScenario(sb, "custom-font", customFontDocument(), theTheme(), "");
         appendScenario(sb, "nested-box", nestedBoxDocument(), theTheme(), "");
+        appendScenario(sb, "inline-flow", inlineFlowDocument(), theTheme(), "");
         return sb.toString();
     }
 
@@ -210,6 +213,37 @@ class LayoutParityDumpTest {
                 BookElement.Divider.INSTANCE
         ));
         return AdaptiveBookContent.ofElements(TranslatableText.of("parity.title"), List.of(outer));
+    }
+
+    private static AdaptiveBookContent inlineFlowDocument() {
+        List<BookElement> els = List.of(
+                new BookElement.Paragraph(List.of(
+                        InlineSpan.key("parity.flow.a"),
+                        InlineSpan.literal(" - "),
+                        InlineSpan.key("parity.flow.b"),
+                        InlineSpan.literal(" "),
+                        InlineSpan.literal("bold", StyleFlags.EMPTY.withBold(true)),
+                        InlineSpan.literal("tail", StyleFlags.EMPTY.withItalic(true))
+                )),
+                new BookElement.Paragraph(List.of(
+                        InlineSpan.literal("first line\n\nthird line\r\nfourth\rfifth\n")
+                )),
+                new BookElement.Paragraph(List.of(
+                        InlineSpan.literal("Supercalifragilisticexpialidocious tail")
+                )),
+                new BookElement.Paragraph(List.of()),
+                new BookElement.Bullet(List.of(
+                        InlineSpan.key("parity.flow.b"),
+                        InlineSpan.literal(" wrapped bullet with enough words to wrap onto another line")
+                )),
+                new BookElement.Bullet(List.of()),
+                new BookElement.Paragraph(List.of(
+                        InlineSpan.literal("link", StyleFlags.EMPTY, LinkAction.commandId("flexibook:say_hi")),
+                        InlineSpan.literal(" "),
+                        InlineSpan.literal("x")
+                ))
+        );
+        return AdaptiveBookContent.ofElements(TranslatableText.of("parity.title"), els);
     }
 
     private static void appendScenario(StringBuilder sb, String name,

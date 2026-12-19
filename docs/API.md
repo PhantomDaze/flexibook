@@ -353,11 +353,11 @@ Use keys like `mymod.chapter.one` for titles/paragraphs; do not put full sentenc
 | Type | `typeId` | Fields |
 |------|----------|--------|
 | `Heading(level, TranslatableText text, Optional font)` | `heading` | `level` 1 or 2; optional heading font |
-| `Paragraph(List<InlineSpan> spans)` | `paragraph` | Inline rich text (spans may carry font) |
+| `Paragraph(List<InlineSpan> spans)` | `paragraph` | Inline rich text; spans may carry style/link; one continuous stream (see §6.4) |
 | `LineBreak` | `br` | Singleton `INSTANCE` |
 | `Divider` | `divider` | Singleton `INSTANCE` |
 | `Image(src, width, height, Optional tooltipKey)` | `image` | `ResourceLocation` texture |
-| `Bullet(List<InlineSpan> spans)` | `bullet` | Same as paragraph spans |
+| `Bullet(List<InlineSpan> spans)` | `bullet` | Same inline span stream as paragraph (see §6.4) |
 | `Box(Optional className, List<BookElement> children)` | `box` | `[div]`; nestable |
 
 Two-arg `Heading(level, text)` still works (`font = empty`).
@@ -404,6 +404,27 @@ public record InlineSpan(
 
 `resolvePlain()`: translated or as-is for measure/search.
 
+#### Inline flow (Paragraph / Bullet)
+
+`Paragraph` and `Bullet` render their `InlineSpan` list as **one continuous inline rich-text stream**. Each span is translated at layout time, then spans are concatenated in order with **no automatically inserted spaces or line breaks**; per-span style and link are preserved.
+
+- **Concatenation / boundaries:** span boundaries are not spaces, word boundaries, or line breaks; styles may change mid-word. Empty spans / empty translations have no width or height. A fully empty paragraph (no resolved text) produces zero visual lines and only the paragraph gap; an all-empty bullet still gets its marker line.
+- **Spaces / separators:** add literal space spans or separators explicitly. Without a separator, keys `a` and `b` render as `AB`; to render `A - B`, insert `InlineSpan.literal(" - ")` between them (in markup, write the literal separator text/spaces between runs). Leading/trailing ASCII spaces of a hard line are trimmed; separator spaces at a wrap point are not drawn at the end/start of a visual line. Internal spaces are kept.
+- **Soft wrapping:** when text exceeds the available column width, wrapping happens only at ASCII spaces. Span boundaries, hyphens, punctuation, and NBSP are not soft-break opportunities. If a word does not fit on a non-empty current line, finish that line and start a new line with the word; if the word still exceeds the full available width on an empty line, split it by Unicode code points without automatic hyphenation (at least one code point per line, even if that code point alone overflows). No explicit no-wrap option exists.
+- **Hard breaks:** line endings `\r\n` and `\r` in authored text are normalized to `\n` before hard-line layout; `\n` in resolved text — including inline `[br]` — starts a new visual line (blank lines are preserved; a trailing newline produces a final empty line). A hard-line segment containing only ASCII spaces is trimmed and produces one blank visual line occupying line height (not zero lines). A block-level `[br]` remains its existing block spacing element.
+- **Pagination / rendering:** paragraph gap applies once after all visual lines. A bullet marker shares the first visual line, continuation lines keep the hanging indent, and marker + first line paginate together. Multiple style/link fragments on one visual line share the same y and line height; links stay clickable per fragment; search highlight does not change wrapping.
+
+Example:
+
+```java
+new BookElement.Paragraph(List.of(
+    InlineSpan.key("mymod.book.a"),
+    InlineSpan.literal(" - "),
+    InlineSpan.key("mymod.book.b")
+));
+// → A - B (spans concatenate directly; the separator is literal)
+```
+
 ### 6.5 `StyleFlags`
 
 ```java
@@ -447,9 +468,9 @@ Parser: `TagParser.parse(String)` → `List<BookElement>`.
 |-----|--------------|--------|
 | `[h1]...[/h1]` / `[h1 font="ns:id"]` | Block | H1; content should be a key; optional font |
 | `[h2]...[/h2]` / `[h2 font="ns:id"]` | Block | H2 |
-| `[p]...[/p]` | Block | Paragraph; may nest inline tags |
-| `[bullet]...[/bullet]` | Block | List item (indent + bullet layout) |
-| `[br]` / `[br/]` | Block or inline | Line break |
+| `[p]...[/p]` | Block | Paragraph; inline tags merge into one inline stream (see §6.4) |
+| `[bullet]...[/bullet]` | Block | List item (indent + bullet layout; same inline stream as paragraph) |
+| `[br]` / `[br/]` | Block or inline | Block: separate `LineBreak`; inline (inside `[p]`/`[bullet]`): hard newline in the span stream |
 | `[divider]` / `[divider/]` | Block | Divider |
 | `[img ...]` / `[img .../]` | Block | Image, self-closing |
 | `[link ...]...[/link]` | Block or inline | Link; optional `font=` |
@@ -459,6 +480,8 @@ Parser: `TagParser.parse(String)` → `List<BookElement>`.
 | `[color=#RRGGBB]...[/color]` | Inline | Color |
 | `[font font="ns:id"]...[/font]` / `[font=ns:id]...[/font]` | Inline | **Font switch** (nestable with b/i/color) |
 | `[div class="..."]...[/div]` | Block | `Box` container; may nest blocks |
+
+Inside `[p]` / `[bullet]`, inline tags add spans to one continuous stream: no spaces or line breaks are inserted between runs, so include literal spaces/separators where needed. Inline `[br]` encodes `\n` (a hard line break); see §6.4 for wrapping and trimming rules.
 
 ### 7.2 Attributes
 
@@ -550,6 +573,8 @@ When flushing spans, `TagParser` sets `translate=true` if text contains `.` and 
 ```
 
 Note: mixing **literal prose + translation keys** inside one `[p]` requires keys to be separate runs matching the “dot, no space” rule. Safer: entire paragraphs as keys, or Builder multi-`InlineSpan`.
+
+All runs inside `[p]` / `[bullet]` flow inline; add literal separators explicitly and use inline `[br]` for hard breaks (see §6.4).
 
 ---
 
@@ -836,7 +861,7 @@ Layout algorithm is internal (no third-party SPI). **Themes (`BookTheme`) are da
 
 ### 13.1 Adaptive strategy (summary)
 
-1. Resolve elements → plain text for current language → measure and paginate  
+1. Resolve elements and inline spans (in order, preserving style/link fragments) → measure and wrap into visual lines
 2. Start `scale=1.0`, `columns=1`  
 3. Too many / too dense pages → lower scale (≈0.6) → try `columns=2`  
 4. High CJK ratio slightly lowers starting scale  
@@ -1286,5 +1311,6 @@ A: Prefer **JDK 21** for building FlexiBook and compatible mods (NeoForge 1.21.x
 | 1.0.0+theme | Registerable `BookTheme`; content `theme`; default/contain samples + JSON |
 | 1.0.0+unihex | Built-in `flexibook:default` (unihex Unifont); `resolvedFont()`; default no longer `minecraft:default`; editor same ZIP |
 | 1.0.0+en | English API doc as default (`API.md`); Chinese at `API.zh-CN.md` |
+| 1.0.0+flow | Paragraph/Bullet spans flow as one inline stream: no auto spaces/breaks, ASCII-space soft wrap, explicit separators such as `" - "`, inline `[br]`/`\n` hard breaks |
 
 Lectern and later features follow the project changelog / issue tracker.
